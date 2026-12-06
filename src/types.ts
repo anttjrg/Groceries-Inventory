@@ -21,3 +21,10 @@ export type Movement = {
   date: string
   note: string
 }
+
+export type PointsRecord = {
+  id: string
+  storeName: string
+  points: number
+  date: string
+}

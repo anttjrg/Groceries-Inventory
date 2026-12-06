@@ -1,43 +1,52 @@
 import type { GcashTransaction } from '../SalesPages.tsx'
-import type { Movement, Product } from '../types.ts'
+import type { Movement, PointsRecord, Product } from '../types.ts'
 import { supabase } from './supabase.ts'
+
+const DATABASE_PAGE_SIZE = 500
 
 function throwIfError(error: { message: string } | null) {
   if (error) throw new Error(error.message)
 }
 
-const PAGE_SIZE = 500
-
-async function fetchAllPages<T>(fetchPage: (from: number, to: number) => PromiseLike<{
-  data: T[] | null
-  error: { message: string } | null
-}>) {
+async function loadAllPages<T>(
+  fetchPage: (from: number, to: number) => PromiseLike<{
+    data: T[] | null
+    error: { message: string; code?: string } | null
+  }>,
+) {
   const rows: T[] = []
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const { data, error } = await fetchPage(from, from + PAGE_SIZE - 1)
-    throwIfError(error)
+  for (let from = 0; ; from += DATABASE_PAGE_SIZE) {
+    const { data, error } = await fetchPage(from, from + DATABASE_PAGE_SIZE - 1)
+    if (error) return { data: rows, error }
     const page = data ?? []
     rows.push(...page)
-    if (page.length < PAGE_SIZE) return rows
+    if (page.length < DATABASE_PAGE_SIZE) return { data: rows, error: null }
   }
 }
 
-function isMissingCategoriesTable(error: { code?: string } | null) {
+function isMissingOptionalTable(error: { code?: string } | null) {
   return error?.code === '42P01' || error?.code === 'PGRST205'
 }
 
 export async function loadInventory() {
-  const [productRows, movementRows, gcashRows, categoriesResult] = await Promise.all([
-    fetchAllPages((from, to) => supabase.from('products').select('*').order('name').order('id').range(from, to)),
-    fetchAllPages((from, to) => supabase.from('movements').select('*').order('date', { ascending: false }).order('id').range(from, to)),
-    fetchAllPages((from, to) => supabase.from('gcash_transactions').select('*').order('date', { ascending: false }).order('id').range(from, to)),
-    supabase.from('categories').select('name').order('name'),
+  const [productsResult, movementsResult, gcashResult, categoriesResult, pointsResult] = await Promise.all([
+    loadAllPages((from, to) => supabase.from('products').select('*').order('name').order('id').range(from, to)),
+    loadAllPages((from, to) => supabase.from('movements').select('*').order('date', { ascending: false }).order('id').range(from, to)),
+    loadAllPages((from, to) => supabase.from('gcash_transactions').select('*').order('date', { ascending: false }).order('id').range(from, to)),
+    loadAllPages((from, to) => supabase.from('categories').select('name').order('name').range(from, to)),
+    loadAllPages((from, to) => supabase.from('points_records').select('*').order('date', { ascending: false }).order('id').range(from, to)),
   ])
-  if (categoriesResult.error && !isMissingCategoriesTable(categoriesResult.error)) {
+  throwIfError(productsResult.error)
+  throwIfError(movementsResult.error)
+  throwIfError(gcashResult.error)
+  if (categoriesResult.error && !isMissingOptionalTable(categoriesResult.error)) {
     throwIfError(categoriesResult.error)
   }
+  if (pointsResult.error && !isMissingOptionalTable(pointsResult.error)) {
+    throwIfError(pointsResult.error)
+  }
 
-  const products: Product[] = productRows.map((row) => ({
+  const products: Product[] = (productsResult.data ?? []).map((row) => ({
     id: row.id,
     name: row.name,
     category: row.category,
@@ -48,7 +57,7 @@ export async function loadInventory() {
     reorderLevel: Number(row.reorder_level),
     expiryDate: row.expiry_date ?? '',
   }))
-  const movements: Movement[] = movementRows.map((row) => ({
+  const movements: Movement[] = (movementsResult.data ?? []).map((row) => ({
     id: row.id,
     productId: row.product_id ?? '',
     productName: row.product_name,
@@ -59,7 +68,7 @@ export async function loadInventory() {
     date: row.date,
     note: row.note,
   }))
-  const gcashRecords: GcashTransaction[] = gcashRows.map((row) => ({
+  const gcashRecords: GcashTransaction[] = (gcashResult.data ?? []).map((row) => ({
     id: row.id,
     date: row.date,
     service: row.service,
@@ -69,6 +78,12 @@ export async function loadInventory() {
     phoneNumber: row.phone_number,
     reference: row.reference,
   }))
+  const pointsRecords: PointsRecord[] = (pointsResult.data ?? []).map((row) => ({
+    id: row.id,
+    storeName: row.store_name,
+    points: Number(row.points),
+    date: row.date,
+  }))
   const categories = categoriesResult.error
     ? [...new Set(products.map((product) => product.category))].sort((left, right) => left.localeCompare(right))
     : (categoriesResult.data ?? []).map((row) => row.name)
@@ -76,6 +91,8 @@ export async function loadInventory() {
     products,
     movements,
     gcashRecords,
+    pointsRecords,
+    pointsSetupRequired: Boolean(pointsResult.error),
     categories,
     categorySetupRequired: Boolean(categoriesResult.error),
   }
@@ -127,7 +144,7 @@ export async function updateProduct(product: Product) {
     { name: product.category },
     { onConflict: 'user_id,name', ignoreDuplicates: true },
   )
-  if (categoryError && !isMissingCategoriesTable(categoryError)) throwIfError(categoryError)
+  if (categoryError && !isMissingOptionalTable(categoryError)) throwIfError(categoryError)
 
   const { data, error } = await supabase.from('products').update({
     name: product.name,
@@ -186,5 +203,20 @@ export async function saveGcashRecord(record: GcashTransaction) {
 
 export async function deleteGcashRecord(id: string) {
   const { error } = await supabase.from('gcash_transactions').delete().eq('id', id)
+  throwIfError(error)
+}
+
+export async function savePointsRecord(record: PointsRecord) {
+  const { error } = await supabase.from('points_records').upsert({
+    id: record.id,
+    store_name: record.storeName,
+    points: record.points,
+    date: record.date,
+  })
+  throwIfError(error)
+}
+
+export async function deletePointsRecord(id: string) {
+  const { error } = await supabase.from('points_records').delete().eq('id', id)
   throwIfError(error)
 }

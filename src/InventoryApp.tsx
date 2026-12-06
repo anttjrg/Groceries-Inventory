@@ -6,6 +6,7 @@ import {
   BarChart3,
   CalendarClock,
   Check,
+  Coins,
   ChevronDown,
   CircleAlert,
   Clock3,
@@ -22,8 +23,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { GcashPage, KeyMetricsPage, PeriodPicker, rangeFor, SalesPage, TablePagination, TABLE_PAGE_SIZE, todayString, type GcashTransaction, type Period } from './SalesPages.tsx'
-import type { Movement, Product } from './types.ts'
+import { GcashPage, KeyMetricsPage, PointsPage, PeriodPicker, rangeFor, SalesPage, TablePagination, TABLE_PAGE_SIZE, todayString, type GcashTransaction, type Period } from './SalesPages.tsx'
+import type { Movement, PointsRecord, Product } from './types.ts'
 import {
   addCategory as saveNewCategory,
   createProduct as saveNewProduct,
@@ -31,11 +32,13 @@ import {
   deleteProduct as removeProduct,
   deleteMovement as removeMovement,
   deleteGcashRecord,
+  deletePointsRecord,
   importLegacyRecords,
   loadInventory,
   recordMovement as saveMovement,
   renameCategory as saveRenamedCategory,
   saveGcashRecord,
+  savePointsRecord,
   updateMovement as saveUpdatedMovement,
   updateProduct as saveUpdatedProduct,
 } from './lib/inventoryDatabase.ts'
@@ -43,7 +46,7 @@ import { supabase } from './lib/supabase.ts'
 import type { Session } from '@supabase/supabase-js'
 import './anita.css'
 
-type View = 'overview' | 'categories' | 'inventory' | 'activity' | 'sales' | 'gcash' | 'metrics'
+type View = 'overview' | 'categories' | 'inventory' | 'activity' | 'sales' | 'gcash' | 'points' | 'metrics'
 type InventoryFilter = 'all' | 'low' | 'expiring'
 type Dialog = { type: 'product'; product?: Product } | { type: 'movement'; productId: string; movement: 'purchase' | 'sale' } | null
 type LegacyRecords = { products: Product[]; movements: Movement[]; gcashRecords: GcashTransaction[] }
@@ -103,6 +106,7 @@ function App() {
   const [products, setProducts] = useState<Product[]>([])
   const [movements, setMovements] = useState<Movement[]>([])
   const [gcashRecords, setGcashRecords] = useState<GcashTransaction[]>([])
+  const [pointsRecords, setPointsRecords] = useState<PointsRecord[]>([])
   const [categories, setCategories] = useState<string[]>([])
   const [view, setView] = useState<View>('overview')
   const [filter, setFilter] = useState<InventoryFilter>('all')
@@ -138,6 +142,7 @@ function App() {
           setProducts([])
           setMovements([])
           setGcashRecords([])
+          setPointsRecords([])
           setCategories([])
           setLegacyRecords(null)
         }
@@ -186,12 +191,14 @@ function App() {
       setProducts(data.products)
       setMovements(data.movements)
       setGcashRecords(data.gcashRecords)
+      setPointsRecords(data.pointsRecords)
       setCategories(data.categories)
-      if (data.categorySetupRequired) {
-        setNotice('Run the updated supabase/schema.sql to enable category management. Existing inventory remains available.')
+      if (data.categorySetupRequired || data.pointsSetupRequired) {
+        const missing = [data.categorySetupRequired && 'categories', data.pointsSetupRequired && 'points tracking'].filter(Boolean).join(' and ')
+        setNotice(`Run the updated supabase/schema.sql to enable ${missing}. Existing inventory remains available.`)
       }
       setLegacyRecords(null)
-      if (!data.products.length && !data.movements.length && !data.gcashRecords.length) {
+      if (!data.products.length && !data.movements.length && !data.gcashRecords.length && !data.pointsRecords.length) {
         try {
           const oldRecords = {
             products: readLegacyList<Product>('anita-products-v1'),
@@ -213,6 +220,7 @@ function App() {
       setProducts([])
       setMovements([])
       setGcashRecords([])
+      setPointsRecords([])
       setCategories([])
       setLegacyRecords(null)
       setNotice(`Could not load your records: ${error instanceof Error ? error.message : String(error)}`)
@@ -289,6 +297,17 @@ function App() {
       throw error
     }
   }
+  async function persistPointsRecord(record: PointsRecord) {
+    try {
+      await savePointsRecord(record)
+      setPointsRecords((current) => current.some((item) => item.id === record.id)
+        ? current.map((item) => item.id === record.id ? record : item)
+        : [record, ...current])
+    } catch (error) {
+      setNotice(`Could not save points record: ${error instanceof Error ? error.message : String(error)}`)
+      throw error
+    }
+  }
 
   async function removeGcashRecord(id: string) {
     try {
@@ -296,6 +315,15 @@ function App() {
       setGcashRecords((current) => current.filter((record) => record.id !== id))
     } catch (error) {
       setNotice(`Could not delete GCash transaction: ${error instanceof Error ? error.message : String(error)}`)
+      throw error
+    }
+  }
+  async function removePointsRecord(id: string) {
+    try {
+      await deletePointsRecord(id)
+      setPointsRecords((current) => current.filter((record) => record.id !== id))
+    } catch (error) {
+      setNotice(`Could not delete points record: ${error instanceof Error ? error.message : String(error)}`)
       throw error
     }
   }
@@ -310,6 +338,7 @@ function App() {
       setProducts(data.products)
       setMovements(data.movements)
       setGcashRecords(data.gcashRecords)
+      setPointsRecords(data.pointsRecords)
       setLegacyRecords(null)
       setNotice('This device’s records were imported into your shop database')
     } catch (error) {
@@ -664,6 +693,7 @@ function App() {
           <button className={view === 'activity' ? 'nav-link active' : 'nav-link'} onClick={() => { setView('activity'); setMobileNavOpen(false) }}><ArrowDownLeft size={18} />Stock activity</button>
           <button className={view === 'sales' ? 'nav-link active' : 'nav-link'} onClick={() => { setView('sales'); setMobileNavOpen(false) }}><TrendingUp size={18} />Sales</button>
           <button className={view === 'gcash' ? 'nav-link active' : 'nav-link'} onClick={() => { setView('gcash'); setMobileNavOpen(false) }}><Wallet size={18} />GCash</button>
+          <button className={view === 'points' ? 'nav-link active' : 'nav-link'} onClick={() => { setView('points'); setMobileNavOpen(false) }}><Coins size={18} />Points</button>
           <button className={view === 'metrics' ? 'nav-link active' : 'nav-link'} onClick={() => { setView('metrics'); setMobileNavOpen(false) }}><BarChart3 size={18} />Key metrics</button>
         </nav>
         <div className="side-label side-label-alerts">REMINDERS</div>
@@ -680,7 +710,7 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <button className="mobile-menu icon-button" title="Open menu" onClick={() => setMobileNavOpen((open) => !open)}><Menu size={20} /></button>
-          <div className="breadcrumbs">Anita <span>/</span> <strong>{view === 'overview' ? 'Overview' : view === 'categories' ? 'Category' : view === 'inventory' ? 'Inventory' : view === 'activity' ? 'Stock activity' : view === 'sales' ? 'Sales' : view === 'gcash' ? 'GCash' : 'Key metrics'}</strong></div>
+          <div className="breadcrumbs">Anita <span>/</span> <strong>{view === 'overview' ? 'Overview' : view === 'categories' ? 'Category' : view === 'inventory' ? 'Inventory' : view === 'activity' ? 'Stock activity' : view === 'sales' ? 'Sales' : view === 'gcash' ? 'GCash' : view === 'points' ? 'Points' : 'Key metrics'}</strong></div>
           <div className="topbar-actions">
             {!['sales', 'gcash'].includes(view) && <span className="today-label"><CalendarClock size={15} />{dateLabel(today)}</span>}
             <button className="button button-secondary export-button" onClick={exportWorkbook}><Download size={16} />Export Excel</button>
@@ -776,6 +806,7 @@ function App() {
           </>}
           {view === 'sales' && <SalesPage sales={movements.filter((movement): movement is Movement & { type: 'sale' } => movement.type === 'sale').map((movement) => ({ ...movement, unitCost: movement.unitCost ?? products.find((product) => product.id === movement.productId)?.cost ?? 0 }))} onEdit={(id) => setEditingMovement(movements.find((movement) => movement.id === id) ?? null)} onDelete={deleteMovement} />}
           {view === 'gcash' && <GcashPage records={gcashRecords} onSave={persistGcashRecord} onDelete={removeGcashRecord} />}
+          {view === 'points' && <PointsPage records={pointsRecords} onSave={persistPointsRecord} onDelete={removePointsRecord} />}
           {view === 'metrics' && <KeyMetricsPage sales={movements.filter((movement): movement is Movement & { type: 'sale' } => movement.type === 'sale').map((movement) => ({ ...movement, unitCost: movement.unitCost ?? products.find((product) => product.id === movement.productId)?.cost ?? 0 }))} gcash={gcashRecords} />}
         </div>
         <footer className="main-footer"><span>ANITA'S INVENTORY</span><span>Synced to your shop account</span></footer>

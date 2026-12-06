@@ -10,7 +10,7 @@ The app uses Supabase Auth and PostgreSQL for products, stock movements, and GCa
 4. Open the app and create one shop account. Sign in with that same account on every device that should see the shop's records. If email confirmation is enabled in Supabase, confirm the address before signing in.
 5. If the app finds records previously stored in this browser and the database is empty, choose **Import records** to copy them into Supabase.
 
-The `.env.local` file is ignored by Git. Database access is restricted to authenticated users by row-level security. If the tables were created earlier using a different schema, review the SQL Editor output and resolve any existing-table migration errors before using the app.
+The `.env.local` file is ignored by Git. The schema explicitly grants table access to `authenticated` and `service_role`, while revoking it from `anon`; row-level security restricts signed-in users to their own records. Never expose a Secret/service-role key in the browser. If the tables were created earlier using a different schema, review the SQL Editor output and resolve any existing-table migration errors before using the app.
 
 Categories can be added, renamed, and deleted from the **Category** section. Deleting a category also permanently deletes its products and their stock activity records.
 

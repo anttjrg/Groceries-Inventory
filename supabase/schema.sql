@@ -36,6 +36,14 @@ create table if not exists public.gcash_transactions (
   reference text not null default ''
 );
 
+create table if not exists public.points_records (
+  id text primary key,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  store_name text not null,
+  points integer not null check (points > 0),
+  date date not null
+);
+
 create table if not exists public.categories (
   id text primary key default gen_random_uuid()::text,
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
@@ -63,12 +71,18 @@ on conflict (user_id, name) do nothing;
 alter table public.products enable row level security;
 alter table public.movements enable row level security;
 alter table public.gcash_transactions enable row level security;
+alter table public.points_records enable row level security;
 alter table public.categories enable row level security;
 
 revoke all on public.products, public.movements, public.gcash_transactions from anon;
 grant select, insert, update, delete on public.products, public.movements, public.gcash_transactions to authenticated;
+grant select, insert, update, delete on public.products, public.movements, public.gcash_transactions to service_role;
+revoke all on public.points_records from anon;
+grant select, insert, update, delete on public.points_records to authenticated;
+grant select, insert, update, delete on public.points_records to service_role;
 revoke all on public.categories from anon;
 grant select, insert, update, delete on public.categories to authenticated;
+grant select, insert, update, delete on public.categories to service_role;
 
 drop policy if exists "Shop users manage their products" on public.products;
 create policy "Shop users manage their products" on public.products
@@ -82,6 +96,11 @@ create policy "Shop users manage their movements" on public.movements
 
 drop policy if exists "Shop users manage their GCash transactions" on public.gcash_transactions;
 create policy "Shop users manage their GCash transactions" on public.gcash_transactions
+  for all to authenticated using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+drop policy if exists "Shop users manage their points records" on public.points_records;
+create policy "Shop users manage their points records" on public.points_records
   for all to authenticated using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
 

@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, BarChart3, CalendarDays, Check, Pencil, Plus, Search, Trash2, Wallet, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BarChart3, CalendarDays, Check, Coins, Pencil, Plus, Search, Trash2, Wallet, X } from 'lucide-react'
+import type { PointsRecord } from './types.ts'
 import './anita.css'
 
 export type SaleRecord = { id: string; productName: string; type: 'sale'; quantity: number; unitCost: number; unitPrice: number; date: string; note: string }
@@ -92,23 +93,31 @@ export function PeriodPicker({ period, setPeriod, date, setDate }: { period: Per
   return <div className="period-toolbar"><div className="period-switch" role="group" aria-label="Report period">{(['day', 'week', 'month', 'year'] as Period[]).map((item) => <button key={item} className={period === item ? 'period-option selected' : 'period-option'} onClick={() => setPeriod(item)}>{item[0].toUpperCase() + item.slice(1)}</button>)}</div><div className="period-navigation"><button className="icon-button" title="Previous period" onClick={() => setDate(moveDate(date, period, -1))}><ArrowLeft size={16} /></button><div className="period-date-control"><button type="button" className="period-date-picker" aria-label={`Choose report date, ${formatRange(range, period)}`} onClick={openCalendar}><CalendarDays size={14} /><span>{formatRange(range, period)}</span></button><input ref={dateInputRef} className="period-date-input" type="date" aria-label="Choose report date" value={date} onChange={(event) => setDate(event.target.value)} /></div><button className="icon-button" title="Next period" disabled={date >= todayString()} onClick={() => setDate(moveDate(date, period, 1))}><ArrowRight size={16} /></button><button className="period-today" onClick={() => setDate(todayString())}>Today</button></div></div>
 }
 
-export function SalesPage({ sales, onEdit, onDelete }: { sales: SaleRecord[]; onEdit: (id: string) => void; onDelete: (id: string) => void }) {
+export function SalesPage({ sales, points = [], onEdit, onDelete }: { sales: SaleRecord[]; points?: PointsRecord[]; onEdit: (id: string) => void; onDelete: (id: string) => void }) {
   const [period, setPeriod] = useState<Period>('day'), [date, setDate] = useState(todayString())
   const [page, setPage] = useState(1)
   const range = rangeFor(date, period)
   const rows = sales.filter((sale) => sale.date >= range.start && sale.date <= range.end).sort((a, b) => b.date.localeCompare(a.date))
+  const pointRows = points.filter((record) => record.date >= range.start && record.date <= range.end)
+  const pointIncome = pointRows.reduce((sum, record) => sum + record.points, 0)
   const pageCount = Math.max(1, Math.ceil(rows.length / TABLE_PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
   const pageRows = rows.slice((currentPage - 1) * TABLE_PAGE_SIZE, currentPage * TABLE_PAGE_SIZE)
-  const total = rows.reduce((sum, sale) => sum + sale.quantity * sale.unitPrice, 0)
+  const total = rows.reduce((sum, sale) => sum + sale.quantity * sale.unitPrice, 0) + pointIncome
   const costTotal = rows.reduce((sum, sale) => sum + sale.quantity * sale.unitCost, 0)
   const profitTotal = total - costTotal
   const units = rows.reduce((sum, sale) => sum + sale.quantity, 0)
-  const daily = new Map<string, { sales: number; costs: number; count: number }>()
+  const daily = new Map<string, { sales: number; costs: number; count: number; points: number }>()
   rows.forEach((sale) => {
     const key = period === 'year' ? sale.date.slice(0, 7) : sale.date
-    const value = daily.get(key) ?? { sales: 0, costs: 0, count: 0 }
+    const value = daily.get(key) ?? { sales: 0, costs: 0, count: 0, points: 0 }
     value.sales += sale.quantity * sale.unitPrice; value.costs += sale.quantity * sale.unitCost; value.count += 1
+    daily.set(key, value)
+  })
+  pointRows.forEach((record) => {
+    const key = period === 'year' ? record.date.slice(0, 7) : record.date
+    const value = daily.get(key) ?? { sales: 0, costs: 0, count: 0, points: 0 }
+    value.points += record.points
     daily.set(key, value)
   })
   return <>
@@ -120,12 +129,14 @@ export function SalesPage({ sales, onEdit, onDelete }: { sales: SaleRecord[]; on
   </>
 }
 
-export function KeyMetricsPage({ sales, gcash = [] }: { sales: SaleRecord[]; gcash?: GcashTransaction[] }) {
+export function KeyMetricsPage({ sales, gcash = [], pointsRecords = [] }: { sales: SaleRecord[]; gcash?: GcashTransaction[]; pointsRecords?: PointsRecord[] }) {
   const [period, setPeriod] = useState<Period>('day'), [date, setDate] = useState(todayString())
   const [metric, setMetric] = useState<'sales' | 'profit'>('sales')
   const range = rangeFor(date, period)
   const rows = sales.filter((sale) => sale.date >= range.start && sale.date <= range.end)
-  const totalSales = rows.reduce((sum, sale) => sum + sale.quantity * sale.unitPrice, 0)
+  const pointRows = pointsRecords.filter((record) => record.date >= range.start && record.date <= range.end)
+  const pointIncome = pointRows.reduce((sum, record) => sum + record.points, 0)
+  const totalSales = rows.reduce((sum, sale) => sum + sale.quantity * sale.unitPrice, 0) + pointIncome
   const totalCost = rows.reduce((sum, sale) => sum + sale.quantity * sale.unitCost, 0)
   const totalProfit = totalSales - totalCost
   const bucketTotals = new Map<string, number>()
@@ -135,6 +146,10 @@ export function KeyMetricsPage({ sales, gcash = [] }: { sales: SaleRecord[]; gca
       ? sale.quantity * sale.unitPrice
       : sale.quantity * (sale.unitPrice - sale.unitCost)
     bucketTotals.set(key, (bucketTotals.get(key) ?? 0) + value)
+  })
+  pointRows.forEach((record) => {
+    const key = period === 'year' ? record.date.slice(0, 7) : record.date
+    bucketTotals.set(key, (bucketTotals.get(key) ?? 0) + record.points)
   })
   const points = dateBuckets(range, period).map((key) => ({ key, value: bucketTotals.get(key) ?? 0 }))
   const chartValue = metric === 'sales' ? totalSales : totalProfit
@@ -166,7 +181,7 @@ export function KeyMetricsPage({ sales, gcash = [] }: { sales: SaleRecord[]; gca
           <button type="button" role="tab" aria-selected={metric === 'profit'} className={metric === 'profit' ? 'selected' : ''} onClick={() => setMetric('profit')}>Total gross profit</button>
         </div>
       </div>
-      {rows.length ? <div className="key-metrics-chart">
+      {rows.length || pointRows.length ? <div className="key-metrics-chart">
         <svg viewBox={`0 0 ${chart.width} ${chart.height}`} role="img" aria-label={`${metric === 'sales' ? 'Total selling price' : 'Total gross profit'} graph for ${formatRange(range, period)}`}>
           {gridValues.map((value, index) => {
             const y = chart.top + index * plotHeight / 3
@@ -271,4 +286,100 @@ export function GcashPage({ records, onSave, onDelete }: {
 
 function GcashDialog({ record, error, onClose, onSubmit }: { record: GcashTransaction | null; error: string; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void | Promise<void> }) {
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="gcash-dialog-title"><div className="modal-heading"><div><div className="eyebrow"><span className="eyebrow-line" />GCASH RECORD</div><h2 id="gcash-dialog-title">{record ? 'Edit transaction' : 'Add transaction'}</h2><p>Enter the amount and service fee.</p></div><button className="icon-button" type="button" title="Close" onClick={onClose}><X size={18} /></button></div>{error && <p className="auth-error" role="alert">{error}</p>}<form onSubmit={onSubmit}><div className="form-grid"><label className="field">Service<select name="service" defaultValue={record?.service ?? services[0]}>{services.map((service) => <option key={service}>{service}</option>)}</select></label><label className="field">Transaction amount<input name="amount" type="number" min="0.01" step="0.01" defaultValue={record?.amount} placeholder="0.00" required autoFocus /></label><label className="field">Fee collected<input name="fee" type="number" min="0" step="0.01" defaultValue={record?.fee ?? 0} required /></label><label className="field">Customer name <span className="optional-label">optional</span><input name="customerName" defaultValue={record?.customerName} placeholder="Name" /></label><label className="field">Phone number <span className="optional-label">optional</span><input name="phoneNumber" type="tel" defaultValue={record?.phoneNumber} placeholder="09XX XXX XXXX" /></label><label className="field full-field">Date<input name="date" type="date" max={todayString()} defaultValue={record?.date ?? todayString()} required /></label><label className="field full-field">Reference number <span className="optional-label">optional</span><input name="reference" defaultValue={record?.reference} placeholder="Transaction reference" /></label></div><div className="modal-actions"><button type="button" className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" type="submit">{record ? <Check size={15} /> : <Plus size={15} />}{record ? 'Save changes' : 'Save transaction'}</button></div></form></section></div>
+}
+
+export function PointsPage({ records, onSave, onDelete }: {
+  records: PointsRecord[]
+  onSave: (record: PointsRecord) => Promise<void>
+  onDelete: (id: string) => Promise<void>
+}) {
+  const [period, setPeriod] = useState<Period>('day'), [date, setDate] = useState(todayString())
+  const [page, setPage] = useState(1), [query, setQuery] = useState('')
+  const [editing, setEditing] = useState<PointsRecord | null>(null), [adding, setAdding] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const range = rangeFor(date, period)
+  const selected = records.filter((record) => record.date >= range.start && record.date <= range.end)
+  const rows = selected.filter((record) => record.storeName.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((left, right) => right.date.localeCompare(left.date) || left.storeName.localeCompare(right.storeName))
+  const pageCount = Math.max(1, Math.ceil(rows.length / TABLE_PAGE_SIZE))
+  const currentPage = Math.min(page, pageCount)
+  const pageRows = rows.slice((currentPage - 1) * TABLE_PAGE_SIZE, currentPage * TABLE_PAGE_SIZE)
+  const totalPoints = selected.reduce((sum, record) => sum + record.points, 0)
+  const storeCount = new Set(selected.map((record) => record.storeName.toLowerCase())).size
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const points = Number(form.get('points'))
+    const storeName = String(form.get('storeName')).trim()
+    if (!storeName || !Number.isInteger(points) || points < 1) {
+      setSaveError('Enter a store name and a whole number of points greater than zero.')
+      return
+    }
+    const record: PointsRecord = {
+      id: editing?.id ?? newId(),
+      storeName,
+      points,
+      date: String(form.get('date')),
+    }
+    setSaveError('')
+    try {
+      await onSave(record)
+      setEditing(null)
+      setAdding(false)
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  async function remove(record: PointsRecord) {
+    if (!window.confirm(`Delete ${record.points} points from ${record.storeName}?`)) return
+    try {
+      await onDelete(record.id)
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  return <>
+    <section className="page-heading inventory-heading">
+      <div><div className="eyebrow"><span className="eyebrow-line" />STORE POINTS</div><h1>Points, accounted for.</h1><p>Record points by store and the day they were accumulated. Each point adds ₱1 to income.</p></div>
+      <button className="button button-primary" onClick={() => { setSaveError(''); setAdding(true) }}><Plus size={16} />Add points</button>
+    </section>
+    <PeriodPicker period={period} setPeriod={(value) => { setPeriod(value); setPage(1) }} date={date} setDate={(value) => { setDate(value); setPage(1) }} />
+    <section className="sales-summary-grid">
+      <article className="sales-summary-card collected-card"><span>Points income</span><strong>{amountText(totalPoints)}</strong><small>Added to grocery income this {period}</small></article>
+      <article className="sales-summary-card"><span>Points accumulated</span><strong>{totalPoints}</strong><small>1 point = ₱1</small></article>
+      <article className="sales-summary-card fee-card"><span>Stores represented</span><strong>{storeCount}</strong><small>{selected.length} {selected.length === 1 ? 'record' : 'records'} this {period}</small></article>
+    </section>
+    <section className="panel sales-record-panel">
+      <div className="panel-heading gcash-table-heading">
+        <div><h2>Accumulated points</h2><p>{rows.length} of {selected.length} records in this period.</p></div>
+        <label className="search-box gcash-search"><Search size={15} /><input aria-label="Search stores" placeholder="Search store name" value={query} onChange={(event) => { setQuery(event.target.value); setPage(1) }} /></label>
+      </div>
+      {rows.length ? <>
+        <div className="table-scroll"><table className="inventory-table sales-table">
+          <thead><tr><th>DATE ACCUMULATED</th><th>STORE</th><th>POINTS</th><th>INCOME</th><th><span className="visually-hidden">Actions</span></th></tr></thead>
+          <tbody>{pageRows.map((record) => <tr key={record.id}>
+            <td>{dateText(record.date)}</td><td><strong className="item-name">{record.storeName}</strong></td><td>{record.points}</td><td><strong>{amountText(record.points)}</strong></td>
+            <td><div className="row-actions"><button title={`Edit points from ${record.storeName}`} aria-label={`Edit points from ${record.storeName}`} onClick={() => { setSaveError(''); setEditing(record) }}><Pencil size={14} /></button><button title={`Delete points from ${record.storeName}`} aria-label={`Delete points from ${record.storeName}`} onClick={() => { void remove(record) }}><Trash2 size={14} /></button></div></td>
+          </tr>)}</tbody>
+          <tfoot><tr><td colSpan={2}>Period total</td><td>{totalPoints}</td><td>{amountText(totalPoints)}</td><td /></tr></tfoot>
+        </table></div>
+        <TablePagination itemCount={rows.length} page={currentPage} onPageChange={setPage} label="Points" />
+      </> : <div className="empty-table"><Coins size={24} /><strong>{query ? 'No matching stores' : 'No points for this period'}</strong><span>{query ? 'Try another store name.' : 'Add a points record to include it in grocery income.'}</span>{!query && <button className="button button-secondary" onClick={() => { setSaveError(''); setAdding(true) }}><Plus size={15} />Add points</button>}</div>}
+    </section>
+    {saveError && <p className="auth-error" role="alert">{saveError}</p>}
+    {(adding || editing) && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { setAdding(false); setEditing(null); setSaveError('') } }}>
+      <section className="modal" role="dialog" aria-modal="true" aria-labelledby="points-dialog-title">
+        <div className="modal-heading"><div><div className="eyebrow"><span className="eyebrow-line" />STORE POINTS</div><h2 id="points-dialog-title">{editing ? 'Edit points' : 'Add points'}</h2><p>Points are counted as income on the accumulation date.</p></div><button className="icon-button" type="button" title="Close" onClick={() => { setAdding(false); setEditing(null); setSaveError('') }}><X size={18} /></button></div>
+        {saveError && <p className="auth-error" role="alert">{saveError}</p>}
+        <form onSubmit={(event) => { void save(event) }}><div className="form-grid">
+          <label className="field full-field">Store name<input name="storeName" defaultValue={editing?.storeName} maxLength={120} placeholder="e.g. Anita Store" required autoFocus /></label>
+          <label className="field">Points accumulated<input name="points" type="number" min="1" step="1" defaultValue={editing?.points} placeholder="0" required /></label>
+          <label className="field">Date accumulated<input name="date" type="date" max={todayString()} defaultValue={editing?.date ?? todayString()} required /></label>
+        </div><div className="modal-actions"><button type="button" className="button button-secondary" onClick={() => { setAdding(false); setEditing(null); setSaveError('') }}>Cancel</button><button className="button button-primary" type="submit">{editing ? <Check size={15} /> : <Plus size={15} />}{editing ? 'Save changes' : 'Save points'}</button></div></form>
+      </section>
+    </div>}
+  </>
 }
