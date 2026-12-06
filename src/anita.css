@@ -3218,7 +3218,8 @@ body:has(.gcash-summary-panel) .sales-summary-grid {
 
 .key-metrics-heading h2 {
     margin: 0 0 8px;
-    font-size: 16px
+    font-size: 16px;
+    color: var(--forest);
 }
 
 .key-metrics-total {
