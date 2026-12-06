@@ -1,28 +1,20 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, BarChart3, CalendarDays, Check, Coins, Pencil, Plus, Search, Trash2, Wallet, X } from 'lucide-react'
 import type { PointsRecord } from './types.ts'
+import { rangeFor, todayString, type DateRange, type Period } from './salesDateUtils.ts'
 import './anita.css'
 
 export type SaleRecord = { id: string; productName: string; type: 'sale'; quantity: number; unitCost: number; unitPrice: number; date: string; note: string }
 export type GcashTransaction = { id: string; date: string; service: string; amount: number; fee: number; customerName: string; phoneNumber: string; reference: string }
-export type Period = 'day' | 'week' | 'month' | 'year'
-export type DateRange = { start: string; end: string }
+
 const services = ['Cash in', 'Cash out', 'Load', 'Bills payment', 'Payment']
 export const TABLE_PAGE_SIZE = 10
 
-export function todayString(date = new Date()) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-}
+
 function parseDate(value: string) { const [year, month, day] = value.split('-').map(Number); return new Date(year, month - 1, day, 12) }
 function dateText(value: string, options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }) { return parseDate(value).toLocaleDateString(undefined, options) }
 function amountText(value: number) { return new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) }
-export function rangeFor(date: string, period: Period): DateRange {
-  const start = parseDate(date), end = parseDate(date)
-  if (period === 'week') { start.setDate(start.getDate() - (start.getDay() + 6) % 7); end.setTime(start.getTime()); end.setDate(start.getDate() + 6) }
-  if (period === 'month') { start.setDate(1); end.setMonth(start.getMonth() + 1, 0) }
-  if (period === 'year') { start.setMonth(0, 1); end.setMonth(11, 31) }
-  return { start: todayString(start), end: todayString(end) }
-}
+
 function moveDate(date: string, period: Period, step: number) {
   const value = parseDate(date)
   if (period === 'day') value.setDate(value.getDate() + step)
@@ -124,7 +116,7 @@ export function SalesPage({ sales, points = [], onEdit, onDelete }: { sales: Sal
     <section className="page-heading inventory-heading"><div><div className="eyebrow"><span className="eyebrow-line" />GROCERY SALES</div><h1>Sales, by the day.</h1><p>Review sales for a day, week, month or year.</p></div></section>
     <PeriodPicker period={period} setPeriod={(value) => { setPeriod(value); setPage(1) }} date={date} setDate={(value) => { setDate(value); setPage(1) }} />
     <section className="sales-summary-grid"><article className="sales-summary-card"><span>Total selling price</span><strong>{amountText(total)}</strong><small>Sales recorded this {period}</small></article><article className="sales-summary-card"><span>Total cost</span><strong>{amountText(costTotal)}</strong><small>Cost of goods sold</small></article><article className="sales-summary-card profit-card"><span>Gross profit</span><strong>{amountText(profitTotal)}</strong><small>Selling price less cost</small></article><article className="sales-summary-card"><span>Units sold</span><strong>{units}</strong><small>Across {rows.length} sale {rows.length === 1 ? 'record' : 'records'}</small></article></section>
-    {period !== 'day' && <section className="panel daily-breakdown"><div className="panel-heading"><div><h2>{period === 'year' ? 'Sales by month' : 'Sales by day'}</h2><p>{period === 'year' ? 'Monthly cost, sales and profit for this year.' : `Cost, sales and profit by day this ${period}.`}</p></div></div>{daily.size ? <div className="table-scroll"><table className="inventory-table daily-summary-table sales-daily-table"><thead><tr><th>{period === 'year' ? 'MONTH' : 'DATE'}</th><th>SALE RECORDS</th><th>TOTAL COST</th><th>TOTAL SELLING PRICE</th><th>GROSS PROFIT</th></tr></thead><tbody>{[...daily].sort(([a], [b]) => b.localeCompare(a)).map(([day, sum]) => <tr key={day}><td>{period === 'year' ? dateText(`${day}-01`, { month: 'long', year: 'numeric' }) : dateText(day, { weekday: 'short', month: 'short', day: 'numeric' })}</td><td>{sum.count}</td><td>{amountText(sum.costs)}</td><td>{amountText(sum.sales)}</td><td><strong>{amountText(sum.sales - sum.costs)}</strong></td></tr>)}</tbody><tfoot><tr><td colSpan={2}>Total this {period}</td><td>{amountText(costTotal)}</td><td>{amountText(total)}</td><td>{amountText(profitTotal)}</td></tr></tfoot></table></div> : <div className="empty-table"><CalendarDays size={23} /><strong>No sales in this period</strong><span>Inventory sales will be totaled here.</span></div>}</section>}
+    {period !== 'day' && <section className="panel daily-breakdown"><div className="panel-heading"><div><h2>{period === 'year' ? 'Sales by month' : 'Sales by day'}</h2><p>{period === 'year' ? 'Monthly cost, sales and profit for this year.' : `Cost, sales and profit by day this ${period}.`}</p></div></div>{daily.size ? <div className="table-scroll"><table className="inventory-table daily-summary-table sales-daily-table"><thead><tr><th>{period === 'year' ? 'MONTH' : 'DATE'}</th><th>SALE RECORDS</th><th>TOTAL COST</th><th>TOTAL SELLING PRICE</th><th>GROSS PROFIT</th></tr></thead><tbody>{[...daily].sort(([a], [b]) => b.localeCompare(a)).map(([day, sum]) => <tr key={day}><td>{period === 'year' ? dateText(`${day}-01`, { month: 'long', year: 'numeric' }) : dateText(day, { weekday: 'short', month: 'short', day: 'numeric' })}</td><td>{sum.count}</td><td>{amountText(sum.costs)}</td><td>{amountText(sum.sales + sum.points)}</td><td><strong>{amountText(sum.sales - sum.costs)}</strong></td></tr>)}</tbody><tfoot><tr><td colSpan={2}>Total this {period}</td><td>{amountText(costTotal)}</td><td>{amountText(total)}</td><td>{amountText(profitTotal)}</td></tr></tfoot></table></div> : <div className="empty-table"><CalendarDays size={23} /><strong>No sales in this period</strong><span>Inventory sales will be totaled here.</span></div>}</section>}
     <section className="panel sales-record-panel"><div className="panel-heading"><div><h2>Sale records</h2><p>Unit cost and selling price per item.</p></div><span className="record-count">{rows.length} records</span></div>{rows.length ? <><div className="table-scroll"><table className="inventory-table sales-table"><thead><tr><th>DATE</th><th>ITEM</th><th>QUANTITY</th><th>UNIT COST</th><th>SELL PRICE</th><th>GROSS PROFIT</th><th><span className="visually-hidden">Actions</span></th></tr></thead><tbody>{pageRows.map((sale) => { const saleCost = sale.quantity * sale.unitCost; const saleTotal = sale.quantity * sale.unitPrice; return <tr key={sale.id}><td>{dateText(sale.date)}</td><td><strong className="item-name">{sale.productName}</strong><span className="subline">{sale.note}</span></td><td>{sale.quantity}</td><td>{amountText(sale.unitCost)}</td><td>{amountText(sale.unitPrice)}</td><td className="profit-value">{amountText(saleTotal - saleCost)}</td><td><div className="row-actions"><button title="Edit sale" onClick={() => onEdit(sale.id)}><Pencil size={14} /></button><button title="Delete sale" onClick={() => onDelete(sale.id)}><Trash2 size={14} /></button></div></td></tr>})}</tbody><tfoot><tr><td colSpan={3}>Period totals</td><td>{amountText(costTotal)}</td><td>{amountText(total)}</td><td>{amountText(profitTotal)}</td><td /></tr></tfoot></table></div><TablePagination itemCount={rows.length} page={currentPage} onPageChange={setPage} label="Sales" /></> : <div className="empty-table"><CalendarDays size={23} /><strong>No sales for this date</strong><span>Record an item sale to see it here.</span></div>}</section>
   </>
 }
@@ -132,6 +124,7 @@ export function SalesPage({ sales, points = [], onEdit, onDelete }: { sales: Sal
 export function KeyMetricsPage({ sales, gcash = [], pointsRecords = [] }: { sales: SaleRecord[]; gcash?: GcashTransaction[]; pointsRecords?: PointsRecord[] }) {
   const [period, setPeriod] = useState<Period>('day'), [date, setDate] = useState(todayString())
   const [metric, setMetric] = useState<'sales' | 'profit'>('sales')
+  const [breakdownPage, setBreakdownPage] = useState(1)
   const range = rangeFor(date, period)
   const rows = sales.filter((sale) => sale.date >= range.start && sale.date <= range.end)
   const pointRows = pointsRecords.filter((record) => record.date >= range.start && record.date <= range.end)
@@ -139,6 +132,26 @@ export function KeyMetricsPage({ sales, gcash = [], pointsRecords = [] }: { sale
   const totalSales = rows.reduce((sum, sale) => sum + sale.quantity * sale.unitPrice, 0) + pointIncome
   const totalCost = rows.reduce((sum, sale) => sum + sale.quantity * sale.unitCost, 0)
   const totalProfit = totalSales - totalCost
+  const dailyTotals = new Map<string, { sales: number; pointsIncome: number; cost: number }>()
+  rows.forEach((sale) => {
+    const key = period === 'year' ? sale.date.slice(0, 7) : sale.date
+    const totals = dailyTotals.get(key) ?? { sales: 0, pointsIncome: 0, cost: 0 }
+    totals.sales += sale.quantity * sale.unitPrice
+    totals.cost += sale.quantity * sale.unitCost
+    dailyTotals.set(key, totals)
+  })
+  pointRows.forEach((record) => {
+    const key = period === 'year' ? record.date.slice(0, 7) : record.date
+    const totals = dailyTotals.get(key) ?? { sales: 0, pointsIncome: 0, cost: 0 }
+    totals.pointsIncome += record.points
+    dailyTotals.set(key, totals)
+  })
+  const breakdownRows = dateBuckets(range, period).map((key) => ({ key, ...(dailyTotals.get(key) ?? { sales: 0, pointsIncome: 0, cost: 0 }) }))
+    .filter((row) => row.sales > 0 || row.pointsIncome > 0)
+    .reverse()
+  const breakdownPageCount = Math.max(1, Math.ceil(breakdownRows.length / TABLE_PAGE_SIZE))
+  const currentBreakdownPage = Math.min(breakdownPage, breakdownPageCount)
+  const pageBreakdownRows = breakdownRows.slice((currentBreakdownPage - 1) * TABLE_PAGE_SIZE, currentBreakdownPage * TABLE_PAGE_SIZE)
   const bucketTotals = new Map<string, number>()
   rows.forEach((sale) => {
     const key = period === 'year' ? sale.date.slice(0, 7) : sale.date
@@ -168,7 +181,7 @@ export function KeyMetricsPage({ sales, gcash = [], pointsRecords = [] }: { sale
 
   return <>
     <section className="page-heading inventory-heading"><div><div className="eyebrow"><span className="eyebrow-line" />STORE PERFORMANCE</div><h1>Key metrics.</h1><p>Track selling price, gross profit and GCash totals over time.</p></div></section>
-    <PeriodPicker period={period} setPeriod={setPeriod} date={date} setDate={setDate} />
+    <PeriodPicker period={period} setPeriod={(value) => { setPeriod(value); setBreakdownPage(1) }} date={date} setDate={(value) => { setDate(value); setBreakdownPage(1) }} />
     <section className="panel key-metrics-panel">
       <div className="key-metrics-heading">
         <div>
@@ -204,6 +217,18 @@ export function KeyMetricsPage({ sales, gcash = [], pointsRecords = [] }: { sale
           })}
         </svg>
       </div> : <div className="empty-table key-metrics-empty"><BarChart3 size={24} /><strong>No sales in this period</strong><span>Record an item sale to see key metrics here.</span></div>}
+    </section>
+
+    <section className="panel daily-breakdown">
+      <div className="panel-heading"><div><h2>{period === 'year' ? 'Metrics by month' : 'Daily metrics'}</h2><p>Item sales, points income, cost and gross profit on each date.</p></div></div>
+      {breakdownRows.length ? <>
+        <div className="table-scroll"><table className="inventory-table daily-summary-table">
+          <thead><tr><th>{period === 'year' ? 'MONTH' : 'DATE'}</th><th>ITEM SALES</th><th>POINTS INCOME</th><th>TOTAL INCOME</th><th>TOTAL COST</th><th>GROSS PROFIT</th></tr></thead>
+          <tbody>{pageBreakdownRows.map((row) => <tr key={row.key}><td>{period === 'year' ? dateText(`${row.key}-01`, { month: 'long', year: 'numeric' }) : dateText(row.key)}</td><td>{amountText(row.sales)}</td><td>{amountText(row.pointsIncome)}</td><td><strong>{amountText(row.sales + row.pointsIncome)}</strong></td><td>{amountText(row.cost)}</td><td className="profit-value">{amountText(row.sales + row.pointsIncome - row.cost)}</td></tr>)}</tbody>
+          <tfoot><tr><td>Period totals</td><td>{amountText(rows.reduce((sum, sale) => sum + sale.quantity * sale.unitPrice, 0))}</td><td>{amountText(pointIncome)}</td><td>{amountText(totalSales)}</td><td>{amountText(totalCost)}</td><td>{amountText(totalProfit)}</td></tr></tfoot>
+        </table></div>
+        <TablePagination itemCount={breakdownRows.length} page={currentBreakdownPage} onPageChange={setBreakdownPage} label="Key metrics" />
+      </> : <div className="empty-table"><BarChart3 size={24} /><strong>No sales or points in this period</strong><span>Sales and accumulated points will appear here by date.</span></div>}
     </section>
 
     <section className="panel key-metrics-panel">
